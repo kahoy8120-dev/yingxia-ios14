@@ -1,0 +1,31 @@
+name: build-airplay2win
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        platform: [x64, x86]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: fingergit/airplay2-win
+          path: src
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build
+        shell: cmd
+        run: |
+          msbuild src\airplay2-win.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:PlatformToolset=v143 /m /v:m
+      - name: List output
+        shell: cmd
+        run: |
+          dir src\AirPlayServer\bin\${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: airplay2win-${{ matrix.platform }}
+          path: |
+            src/AirPlayServer/bin/${{ matrix.platform }}/**
+            src/**/*.log
+          if-no-files-found: warn
