@@ -1,35 +1,24 @@
 workflows:
-  ios14-unsigned:
-    name: Yingxia iOS14 unsigned IPA
+  # 第一轮：只跑 Swift 编译，快速拿到 iOS 14 移植的错误清单（不编译原生库）
+  ios14-errors:
+    name: 1-错误清单（快，不编原生库）
     instance_type: mac_mini_m2
-    max_build_duration: 240
+    max_build_duration: 120
     environment:
       xcode: latest
       vars:
         LANG: en_US.UTF-8
-    cache:
-      cache_paths:
-        - $HOME/Library/Caches/Homebrew
-        - $CM_BUILD_DIR/build
     scripts:
       - name: 环境自检
         script: |
           sw_vers
           xcodebuild -version
           xcodebuild -showsdks | grep -i iphoneos || true
-      - name: 工具链
-        script: |
-          brew install xcodegen cmake meson ninja || true
-      - name: 预编译原生库
-        script: |
-          set -x
-          Scripts/build-apple-ffmpeg.sh
-          Scripts/build-apple-libass.sh
-          Scripts/build-apple-sherpa-onnx.sh
-          Scripts/build-apple-mpv.sh
+      - name: 安装 xcodegen
+        script: brew install xcodegen || true
       - name: 生成工程
         script: xcodegen generate
-      - name: 编译并收集错误
+      - name: 编译并汇总错误
         script: |
           set -o pipefail
           xcodebuild -project TVBox.xcodeproj -scheme TVBox-iOS \
@@ -39,11 +28,65 @@ workflows:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             IPHONEOS_DEPLOYMENT_TARGET=14.0 \
             build 2>&1 | tee xcodebuild.log || true
-          echo "==== 错误分类（按次数） ===="
-          grep -E "error:" xcodebuild.log | sed -E 's/.*error: //' | sort | uniq -c | sort -rn | head -60 || true
-          echo "==== 出错文件 Top 30 ===="
-          grep -E "error:" xcodebuild.log | cut -d: -f1 | sort | uniq -c | sort -rn | head -30 || true
-          grep -qE "error:" xcodebuild.log && exit 1 || true
+          {
+            echo "==== 错误总数 ===="
+            grep -cE "error:" xcodebuild.log || true
+            echo
+            echo "==== 错误分类（排除 No such module） ===="
+            grep -E "error:" xcodebuild.log | grep -v "No such module" \
+              | sed -E 's/^.*error: //' | sort | uniq -c | sort -rn | head -60 || true
+            echo
+            echo "==== 出错文件 Top 40 ===="
+            grep -E "error:" xcodebuild.log | grep -v "No such module" \
+              | cut -d: -f1 | sed -E 's#.*/##' | sort | uniq -c | sort -rn | head -40 || true
+            echo
+            echo "==== 缺失模块（原生库未编译，预期出现） ===="
+            grep -E "No such module" xcodebuild.log | sed -E 's/^.*error: //' | sort | uniq -c | sort -rn | head -20 || true
+            echo
+            echo "==== 各模块错误数 ===="
+            for m in TVCore TVUI TVApp App; do
+              n=$(grep -E "error:" xcodebuild.log | grep -c "/$m/" || true)
+              echo "$m: $n"
+            done
+          } | tee build-errors.txt
+    artifacts:
+      - build-errors.txt
+      - xcodebuild.log
+
+  # 第二轮：完整构建（编原生库 + 打包），拿到能装的 IPA
+  ios14-ipa:
+    name: 2-完整打包（含原生库，耗时长）
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      vars:
+        LANG: en_US.UTF-8
+    cache:
+      cache_paths:
+        - $HOME/Library/Caches/Homebrew
+    scripts:
+      - name: 工具链
+        script: |
+          brew install xcodegen cmake meson ninja pkg-config automake libtool || true
+      - name: 预编译原生库
+        script: |
+          Scripts/build-apple-ffmpeg.sh
+          Scripts/build-apple-libass.sh
+          Scripts/build-apple-sherpa-onnx.sh
+          Scripts/build-apple-mpv.sh
+      - name: 生成工程
+        script: xcodegen generate
+      - name: 编译
+        script: |
+          set -o pipefail
+          xcodebuild -project TVBox.xcodeproj -scheme TVBox-iOS \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DD \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=14.0 \
+            build 2>&1 | tee xcodebuild.log
       - name: 打包 IPA
         script: |
           APP=$(find build/DD/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
