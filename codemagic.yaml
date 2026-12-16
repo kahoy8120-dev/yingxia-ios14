@@ -1,0 +1,56 @@
+workflows:
+  ios14-unsigned:
+    name: Yingxia iOS14 unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 240
+    environment:
+      xcode: latest
+      vars:
+        LANG: en_US.UTF-8
+    cache:
+      cache_paths:
+        - $HOME/Library/Caches/Homebrew
+        - $CM_BUILD_DIR/build
+    scripts:
+      - name: 环境自检
+        script: |
+          sw_vers
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+      - name: 工具链
+        script: |
+          brew install xcodegen cmake meson ninja || true
+      - name: 预编译原生库
+        script: |
+          set -x
+          Scripts/build-apple-ffmpeg.sh
+          Scripts/build-apple-libass.sh
+          Scripts/build-apple-sherpa-onnx.sh
+          Scripts/build-apple-mpv.sh
+      - name: 生成工程
+        script: xcodegen generate
+      - name: 编译并收集错误
+        script: |
+          set -o pipefail
+          xcodebuild -project TVBox.xcodeproj -scheme TVBox-iOS \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DD \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=14.0 \
+            build 2>&1 | tee xcodebuild.log || true
+          echo "==== 错误分类（按次数） ===="
+          grep -E "error:" xcodebuild.log | sed -E 's/.*error: //' | sort | uniq -c | sort -rn | head -60 || true
+          echo "==== 出错文件 Top 30 ===="
+          grep -E "error:" xcodebuild.log | cut -d: -f1 | sort | uniq -c | sort -rn | head -30 || true
+          grep -qE "error:" xcodebuild.log && exit 1 || true
+      - name: 打包 IPA
+        script: |
+          APP=$(find build/DD/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          rm -rf Payload && mkdir -p Payload && cp -R "$APP" Payload/
+          find Payload -name "*.appex" -o -name "*.app" | while read -r b; do codesign -f -s - --timestamp=none "$b" || true; done
+          zip -qry Yingxia-ios14-unsigned.ipa Payload
+          ls -lh Yingxia-ios14-unsigned.ipa
+    artifacts:
+      - Yingxia-ios14-unsigned.ipa
+      - xcodebuild.log
