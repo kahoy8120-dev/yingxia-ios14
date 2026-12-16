@@ -7,10 +7,19 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26          # 需要 Xcode 27；没有这个镜像就换成 macos-latest
+    runs-on: macos-latest
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
+
+      - name: 环境自检
+        run: |
+          echo "==== 可用 Xcode ===="
+          ls /Applications | grep -i xcode || true
+          echo "==== 当前 Xcode ===="
+          xcodebuild -version || true
+          echo "==== iOS SDK ===="
+          xcodebuild -showsdks 2>/dev/null | grep -i iphoneos || true
 
       - name: 工具链
         run: |
