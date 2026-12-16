@@ -4,28 +4,23 @@ on:
 jobs:
   build:
     runs-on: windows-latest
-    strategy:
-      matrix:
-        platform: [x64, x86]
     steps:
       - uses: actions/checkout@v4
         with:
           repository: fingergit/airplay2-win
           path: src
       - uses: microsoft/setup-msbuild@v2
-      - name: Build
+      - name: Build x64
+        shell: cmd
+        run: msbuild src\airplay2-win.sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m /v:m
+      - name: Collect
         shell: cmd
         run: |
-          msbuild src\airplay2-win.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:PlatformToolset=v143 /m /v:m
-      - name: List output
-        shell: cmd
-        run: |
-          dir src\AirPlayServer\bin\${{ matrix.platform }}
+          dir src\x64\Release
+          mkdir dist
+          xcopy /y /e src\x64\Release\*.* dist\
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: airplay2win-${{ matrix.platform }}
-          path: |
-            src/AirPlayServer/bin/${{ matrix.platform }}/**
-            src/**/*.log
-          if-no-files-found: warn
+          name: airplay2win-x64-full
+          path: dist/**
+          if-no-files-found: error
