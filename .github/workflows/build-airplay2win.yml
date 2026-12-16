@@ -7,20 +7,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: self
+      - uses: actions/checkout@v4
+        with:
           repository: fingergit/airplay2-win
           path: src
+      - name: 打全屏补丁
+        run: python self/tools/patch_airplay2win.py src
       - uses: microsoft/setup-msbuild@v2
       - name: Build x64
         shell: cmd
         run: msbuild src\airplay2-win.sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m /v:m
-      - name: Collect
+      - name: Pack
         shell: cmd
         run: |
-          dir src\x64\Release
           mkdir dist
-          xcopy /y /e src\x64\Release\*.* dist\
+          copy src\x64\Release\airplay-dll-demo.exe dist\
+          copy src\x64\Release\airplay2dll.dll dist\
+          copy src\x64\Release\dnssd.dll dist\
+          copy src\external\SDL-1.2.15\lib\x64\SDL.dll dist\
+          copy src\external\ffmpeg\lib\x64\avcodec-58.dll dist\
+          copy src\external\ffmpeg\lib\x64\avutil-56.dll dist\
+          copy src\external\ffmpeg\lib\x64\swscale-5.dll dist\
+          copy src\external\plist\lib\x64\msys-2.0.dll dist\
+          dir dist
       - uses: actions/upload-artifact@v4
         with:
-          name: airplay2win-x64-full
+          name: airplay2-fullscreen-x64
           path: dist/**
           if-no-files-found: error
